@@ -29,11 +29,11 @@ except Exception:
 class Trader:
     # Conservative: trade only 8 core trending products with minimal size
     LONGS = {
-        "PEBBLES_XL": 2,       # drift +6068
-        "OXYGEN_SHAKE_GARLIC": 2,  # drift +3886
-        "MICROCHIP_SQUARE": 2,     # drift +3633
-        "GALAXY_SOUNDS_BLACK_HOLES": 2,  # drift +3457
-        "PANEL_2X4": 1,  # drift +2353
+        "PEBBLES_XL": 6,       # drift +6068 (increased target)
+        "OXYGEN_SHAKE_GARLIC": 4,  # drift +3886 (increased target)
+        "MICROCHIP_SQUARE": 6,     # drift +3633 (increased target)
+        "GALAXY_SOUNDS_BLACK_HOLES": 6,  # drift +3457 (increased target)
+        "PANEL_2X4": 2,  # drift +2353 (increased target)
     }
 
     SHORTS = {
@@ -44,6 +44,15 @@ class Trader:
     }
 
     ALL_PRODUCTS = set(LONGS.keys()) | set(SHORTS.keys())
+
+    def __init__(self):
+        try:
+            _os = __import__("os")
+            self.size_mult = max(1, int(_os.environ.get("ORDER_SCALE", "1")))
+            self.target_mult = max(1, int(_os.environ.get("TARGET_SCALE", str(self.size_mult))))
+        except Exception:
+            self.size_mult = 1
+            self.target_mult = 1
 
     def run(self, state: TradingState):
         cache = self._load_cache(state.traderData)
@@ -72,17 +81,17 @@ class Trader:
             sma_trend = new_sma - prev_sma
 
             if product in self.LONGS:
-                target = self.LONGS[product]
+                target = int(self.LONGS[product] * self.target_mult)
                 if position < target and best_ask is not None:
-                    orders.append(Order(product, int(best_ask), 1))
+                    orders.append(Order(product, int(best_ask), int(self.size_mult)))
                 elif position > target and best_bid is not None:
-                    orders.append(Order(product, int(best_bid), -1))
+                    orders.append(Order(product, int(best_bid), -int(self.size_mult)))
             elif product in self.SHORTS:
-                target = -self.SHORTS[product]
+                target = -int(self.SHORTS[product] * self.target_mult)
                 if position > target and best_bid is not None:
-                    orders.append(Order(product, int(best_bid), -1))
+                    orders.append(Order(product, int(best_bid), -int(self.size_mult)))
                 elif position < target and best_ask is not None:
-                    orders.append(Order(product, int(best_ask), 1))
+                    orders.append(Order(product, int(best_ask), int(self.size_mult)))
 
             result[product] = orders
 
