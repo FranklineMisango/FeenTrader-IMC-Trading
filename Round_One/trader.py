@@ -41,17 +41,19 @@ class Trader:
     PARAMS = {
         "ASH_COATED_OSMIUM": {
             "target": 0,
-            "inv_skew": 0.12,
-            "take_edge": 1.0,
+            "inv_skew": 0.15,
+            "take_edge": 0.5,
             "quote_edge": 2.0,
             "max_quote": 20,
+            "inv_skew_power": 1.5,
         },
         "INTARIAN_PEPPER_ROOT": {
             "target": 92,
-            "inv_skew": 0.175,
-            "take_edge": 1.0,
+            "inv_skew": 0.22,
+            "take_edge": 0.5,
             "quote_edge": 2.0,
             "max_quote": 18,
+            "inv_skew_power": 1.5,
         },
     }
 
@@ -101,11 +103,15 @@ class Trader:
         limit = self.LIMITS[product]
         target = params["target"]
         inv_skew = params["inv_skew"]
+        inv_skew_power = params.get("inv_skew_power", 1.0)
         take_edge = params["take_edge"]
         quote_edge = params["quote_edge"]
         max_quote = params["max_quote"]
 
-        adjusted_fair = fair - inv_skew * (position - target)
+        # Quadratic inventory penalty: more aggressive position correction
+        pos_diff = position - target
+        adjusted_fair = fair - inv_skew * (abs(pos_diff) ** inv_skew_power) * (1 if pos_diff >= 0 else -1)
+        
         orders: List[Order] = []
 
         asks = sorted((price, -volume) for price, volume in depth.sell_orders.items())
@@ -113,6 +119,7 @@ class Trader:
 
         working_position = position
 
+        # Aggressive taker: buy at ask if mispriced
         for ask_price, ask_volume in asks:
             if ask_price > adjusted_fair - take_edge:
                 break
@@ -124,6 +131,7 @@ class Trader:
             orders.append(Order(product, ask_price, buy_quantity))
             working_position += buy_quantity
 
+        # Aggressive taker: sell at bid if mispriced
         for bid_price, bid_volume in bids:
             if bid_price < adjusted_fair + take_edge:
                 break
@@ -138,8 +146,12 @@ class Trader:
         best_bid = bids[0][0] if bids else None
         best_ask = asks[0][0] if asks else None
 
-        buy_quote = floor(adjusted_fair - quote_edge)
-        sell_quote = ceil(adjusted_fair + quote_edge)
+        # Position-aware quote spreads: widen when inventory is extreme
+        position_urgency = abs(pos_diff) / float(limit) if limit > 0 else 0.0
+        effective_quote_edge = quote_edge + 2.0 * position_urgency
+
+        buy_quote = floor(adjusted_fair - effective_quote_edge)
+        sell_quote = ceil(adjusted_fair + effective_quote_edge)
 
         if best_bid is not None:
             buy_quote = min(buy_quote, best_bid + 1)
